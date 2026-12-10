@@ -44,7 +44,7 @@ dep-guard --init-assets .          # Scaffold ASSETS_LICENSES.json for existing 
 
 ### Add to GitHub Actions (GitHub Marketplace — DMCA Guard)
 ```yaml
-- uses: falmaz/dep-guard@v0.3.1
+- uses: falmaz/dep-guard@v0.3.2
   with:
     online: true
 ```

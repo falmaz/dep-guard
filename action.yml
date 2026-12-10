@@ -47,12 +47,59 @@ outputs:
 runs:
   using: "composite"
   steps:
-    - name: Install Trivy (optional)
+    - name: Install Trivy (SHA-256 verified, optional)
       if: inputs.install-trivy == 'true'
       shell: bash
       run: |
+        set -euo pipefail
         if ! command -v trivy >/dev/null 2>&1; then
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+          TRIVY_VERSION="0.77.0"
+          OS="$(uname -s)"
+          ARCH="$(uname -m)"
+          case "${OS}/${ARCH}" in
+            Linux/x86_64)
+              ASSET="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+              EXPECTED_SHA256="c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+              ;;
+            Linux/aarch64|Linux/arm64)
+              ASSET="trivy_${TRIVY_VERSION}_Linux-ARM64.tar.gz"
+              EXPECTED_SHA256="fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595"
+              ;;
+            Darwin/x86_64)
+              ASSET="trivy_${TRIVY_VERSION}_macOS-64bit.tar.gz"
+              EXPECTED_SHA256="80418b41b3371b2013a28d438f6051e0d430ba6619a71efb4bcb423b367fdfd7"
+              ;;
+            Darwin/arm64)
+              ASSET="trivy_${TRIVY_VERSION}_macOS-ARM64.tar.gz"
+              EXPECTED_SHA256="83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5"
+              ;;
+            *)
+              echo "::error::Unsupported runner platform for Trivy auto-install: ${OS}/${ARCH}"
+              exit 1
+              ;;
+          esac
+
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          ARCHIVE="${TMP_DIR}/${ASSET}"
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${ASSET}" -o "$ARCHIVE"
+
+          if command -v sha256sum >/dev/null 2>&1; then
+            ACTUAL_SHA256="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+          else
+            ACTUAL_SHA256="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
+          fi
+
+          if [[ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]]; then
+            echo "::error::Trivy SHA-256 mismatch for ${ASSET}: expected ${EXPECTED_SHA256}, got ${ACTUAL_SHA256}"
+            exit 1
+          fi
+
+          BIN_DIR="${RUNNER_TEMP:-/tmp}/dep-guard-trivy"
+          mkdir -p "$BIN_DIR"
+          tar -xzf "$ARCHIVE" -C "$BIN_DIR" trivy
+          chmod +x "${BIN_DIR}/trivy"
+          echo "$BIN_DIR" >> "$GITHUB_PATH"
         fi
 
     - name: Run dep-guard
